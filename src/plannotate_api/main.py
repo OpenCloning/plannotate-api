@@ -11,16 +11,18 @@ from Bio import SeqIO
 from Bio.SeqRecord import SeqRecord
 from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import RedirectResponse
+from plannotate.validation import VALID_FASTA_EXTS, VALID_GENBANK_EXTS, InvalidSequenceError, validate_sequence
 
-from .plannotate import AnnotationError, AnnotationTimeout, annotate
+from .annotation import AnnotationError, AnnotationTimeout, annotate_to_genbank, run_in_process
 from .settings import settings
 
-# Same extensions as pLannotate, plus SnapGene files
-GENBANK_EXTENSIONS = ['.gbk', '.gb', '.gbf', '.gbff']
-FASTA_EXTENSIONS = ['.fa', '.fasta', '.fas', '.fna']
+# pLannotate's extensions, plus SnapGene files
+GENBANK_EXTENSIONS = VALID_GENBANK_EXTS
+FASTA_EXTENSIONS = VALID_FASTA_EXTS
 SNAPGENE_EXTENSIONS = ['.dna']
-# Bases and IUPAC ambiguity codes, as pLannotate accepts
-IUPAC_NUCLEOTIDES = set('GATCRYWSMKHBVDNgatcrywsmkhbvdn')
+
+# The function that annotates, run in a process of its own (the tests replace it)
+annotate_function = annotate_to_genbank
 
 app = FastAPI(title='pLannotate API', version=version('plannotate-api'))
 
@@ -53,22 +55,6 @@ def read_record(file_name: str, contents: bytes) -> SeqRecord:
         raise HTTPException(400, 'Error reading file') from exc
 
 
-def check_sequence(sequence: str) -> None:
-    """Raise HTTP 400 unless pLannotate can annotate the sequence (same checks as pLannotate)."""
-    if not sequence:
-        raise HTTPException(400, 'Sequence is empty')
-    if not set(sequence) <= IUPAC_NUCLEOTIDES:
-        raise HTTPException(
-            400, 'Sequence contains invalid characters -- must be ATCG and/or valid IUPAC nucleotide ambiguity code'
-        )
-    if len(sequence) > settings.MAX_SEQUENCE_LENGTH:
-        raise HTTPException(
-            400,
-            'Are you sure this is an engineered plasmid? Entry size is too large '
-            f'-- must be {settings.MAX_SEQUENCE_LENGTH} bases or less.',
-        )
-
-
 def safe_name(name: str) -> str:
     """The name, with only characters that are safe in file names and headers."""
     return re.sub(r'[^A-Za-z0-9._-]+', '_', name).strip('_.') or 'construct'
@@ -91,7 +77,10 @@ async def annotate_sequence(
     file_name = file.filename or ''
     record = read_record(file_name, await file.read())
     sequence = str(record.seq)
-    check_sequence(sequence)
+    try:
+        validate_sequence(sequence, settings.MAX_SEQUENCE_LENGTH)
+    except InvalidSequenceError as exc:
+        raise HTTPException(400, str(exc)) from exc
     circular = circular or record.annotations.get('topology') == 'circular'
     # The name of the record (LOCUS of GenBank files, header of FASTA files), or else of the file
     record_name = record.name if record.name not in ('', '<unknown name>') else Path(file_name).stem
@@ -99,14 +88,14 @@ async def annotate_sequence(
 
     async with annotation_slots:
         try:
-            genbank = await annotate(
+            genbank = await run_in_process(
+                annotate_function,
                 sequence,
                 name,
-                circular=circular,
-                fast=fast,
-                cores=settings.PLANNOTATE_CORES,
+                circular,
+                fast,
+                settings.PLANNOTATE_CORES,
                 timeout=settings.PLANNOTATE_TIMEOUT,
-                executable=settings.PLANNOTATE_EXECUTABLE,
             )
         except AnnotationTimeout as exc:
             raise HTTPException(504, str(exc)) from exc

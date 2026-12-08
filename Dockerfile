@@ -56,8 +56,8 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src src
-# The API and pLannotate (the plannotate dependency group), without the development tools
-RUN uv sync --frozen --no-default-groups --group plannotate --no-editable
+# The API and pLannotate, without the development tools
+RUN uv sync --frozen --no-default-groups --no-editable
 
 # The pLannotate databases, in the pLannotate package of the venv. The checksum of the download is checked:
 # update it when pLannotate's database bundle changes (sha256sum of plannotate-databases-v<N>.tar.gz)

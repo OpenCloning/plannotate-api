@@ -637,6 +637,7 @@ source = { editable = "." }
 dependencies = [
     { name = "biopython" },
     { name = "fastapi" },
+    { name = "plannotate" },
     { name = "pydantic" },
     { name = "python-multipart" },
     { name = "uvicorn" },
@@ -650,9 +651,6 @@ dev = [
     { name = "flake8-bugbear" },
     { name = "pre-commit" },
 ]
-plannotate = [
-    { name = "plannotate" },
-]
 test = [
     { name = "httpx2" },
     { name = "pytest" },
@@ -663,6 +661,7 @@ test = [
 requires-dist = [
     { name = "biopython", specifier = ">=1.87" },
     { name = "fastapi", specifier = ">=0.165.0" },
+    { name = "plannotate", git = "https://github.com/mmcguffi/pLannotate?rev=38468934395caaa36b88d2b61b1c36df097346d3" },
     { name = "pydantic", specifier = ">=2.7.1" },
     { name = "python-multipart", specifier = ">=0.0.26" },
     { name = "uvicorn", specifier = ">=0.44.0" },
@@ -676,7 +675,6 @@ dev = [
     { name = "flake8-bugbear", specifier = ">=26.11.22" },
     { name = "pre-commit", specifier = ">=4.7.0" },
 ]
-plannotate = [{ name = "plannotate", git = "https://github.com/mmcguffi/pLannotate?rev=38468934395caaa36b88d2b61b1c36df097346d3" }]
 test = [
     { name = "httpx2", specifier = ">=2.16.0" },
     { name = "pytest", specifier = ">=9.2.0" },

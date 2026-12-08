@@ -37,19 +37,19 @@ The features of the uploaded file are not kept: the result has only those found 
 
 Environment variables (`docker run -e ...`):
 
-| variable                | default                  | what it does                                                                    |
-| ----------------------- | ------------------------ | ------------------------------------------------------------------------------- |
-| `PLANNOTATE_WORKERS`    | `2`                      | annotations run at the same time; other requests wait for their turn            |
-| `PLANNOTATE_CORES`      | `1`                      | cores that each annotation uses                                                 |
-| `PLANNOTATE_TIMEOUT`    | `300`                    | seconds an annotation may run; then it is stopped and the request fails (504)  |
-| `MAX_SEQUENCE_LENGTH`   | `20000`                  | longest sequence accepted, in bases                                             |
-| `PLANNOTATE_EXECUTABLE` | `plannotate` on the PATH | the pLannotate command                                                          |
+| variable              | default | what it does                                                                   |
+| --------------------- | ------- | ------------------------------------------------------------------------------ |
+| `PLANNOTATE_WORKERS`  | `2`     | annotations run at the same time; other requests wait for their turn           |
+| `PLANNOTATE_CORES`    | `1`     | cores that each annotation uses                                                |
+| `PLANNOTATE_TIMEOUT`  | `300`   | seconds an annotation may run; then it is stopped and the request fails (504) |
+| `MAX_SEQUENCE_LENGTH` | `20000` | longest sequence accepted, in bases                                            |
+
+Each annotation runs in a process of its own, so that when it takes longer than `PLANNOTATE_TIMEOUT` it can be
+stopped, together with the BLAST, DIAMOND or Infernal search it is running.
 
 ## Running it without Docker
 
-The API runs pLannotate as a command (`plannotate batch`), so it needs pLannotate with its databases,
-and BLAST, DIAMOND and Infernal, on the `PATH`. pLannotate is not on PyPI, so it is not a dependency of
-this package.
+pLannotate needs BLAST, DIAMOND and Infernal on the `PATH`, and its databases.
 
 ```bash
 # BLAST, DIAMOND and Infernal (the versions pLannotate uses), e.g. with conda / mamba / micromamba
@@ -62,31 +62,24 @@ uv run plannotate setupdb
 uv run plannotate-api
 ```
 
-The API itself is also on PyPI (`pip install plannotate-api`). It then needs a `plannotate` command
-installed separately (see the [pLannotate installation instructions](https://github.com/mmcguffi/pLannotate#installation)),
-or set `PLANNOTATE_EXECUTABLE` to it.
-
 ## Development
 
-Dependencies are managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs the API, the
-development tools and pLannotate (the `plannotate` dependency group, locked in `uv.lock` but not part
-of the published package).
+Dependencies are managed with [uv](https://docs.astral.sh/uv/). pLannotate is not on PyPI: it is installed from
+its repository, at the commit set in `[tool.uv.sources]` of `pyproject.toml`. To update it, change the `rev`
+there and run `uv lock`.
 
 ```bash
 uv sync
 uv run pre-commit install
-# Tests that do not need pLannotate (it is replaced by a fake command)
+# Tests that do not need BLAST, DIAMOND, Infernal or the databases (pLannotate is replaced by fake_annotation.py)
 uv run pytest -m "not integration"
 # All tests: needs BLAST, DIAMOND and Infernal on the PATH, and `uv run plannotate setupdb`
 uv run pytest
 ```
 
-The version of pLannotate is set in `[tool.uv.sources]` of `pyproject.toml`. To update it, change the
-`rev` there and run `uv lock`.
-
 ## Releases
 
 Releases are made with [release-please](https://github.com/googleapis/release-please), from the
 [conventional commit](https://www.conventionalcommits.org/) titles of the pull requests (they are
-squash-merged). Each push to `master` updates the release pull request; merging it tags the version,
-publishes the package to PyPI and the Docker image to Docker Hub.
+squash-merged). Each push to `master` updates the release pull request; merging it tags the version and
+publishes the Docker image to Docker Hub (`manulera/plannotate-api-v2:<version>` and `:latest`).
