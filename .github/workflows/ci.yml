@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded PR runs, but let every master run finish
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: plannotate-api:ci
+
+jobs:
+  lint:
+    name: pre-commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: ${{ runner.os }}-pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Run pre-commit on all files
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
+  # Tests of the API, with a fake pLannotate command
+  pytest:
+    name: pytest (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # lock: the committed uv.lock. fresh: a newly resolved lockfile, to catch breakage from new releases.
+        mode: [lock, fresh]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python
+      - name: Re-resolve dependencies
+        if: matrix.mode == 'fresh'
+        run: rm uv.lock && uv lock
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Run tests
+        run: uv run pytest -m "not integration" --tb=short -v --cov=src --cov-report term
+
+  # Tests with the real pLannotate: BLAST, DIAMOND, Infernal and the databases
+  pytest-integration:
+    name: pytest (pLannotate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-python
+        with:
+          plannotate-tools: 'true'
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Download the pLannotate databases
+        run: uv run plannotate setupdb
+      - name: Run tests
+        env:
+          # Fail, instead of skipping, if pLannotate cannot run
+          REQUIRE_PLANNOTATE: '1'
+        run: uv run pytest -m integration --tb=short -v
+
+  # Build the image, and annotate a plasmid with it, run as in production (read-only root filesystem)
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+      - name: Start the API
+        run: |
+          docker run -d --name plannotate-api -p 8000:8000 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256M "$IMAGE"
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:8000/docs > /dev/null && exit 0
+            sleep 1
+          done
+          docker logs plannotate-api
+          exit 1
+      - name: Annotate a plasmid
+        run: |
+          curl -sf -F "file=@tests/test_files/pACYC184.fa" "http://localhost:8000/annotate?circular=true" -o annotated.gb
+          head -n 1 annotated.gb
+          grep -q '/label="CmR"' annotated.gb
+          grep -q '/db_xref="UniProtKB/Swiss-Prot:' annotated.gb
+          grep -q '/db_xref="RFAM:' annotated.gb
+      - name: Logs of the API
+        if: always()
+        run: docker logs plannotate-api
+      - name: Trivy vulnerability scan (report only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH

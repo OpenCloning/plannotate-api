@@ -1,0 +1,91 @@
+# pLannotate API
+# https://github.com/OpenCloning/plannotate-api
+#
+# Production: docker build -t plannotate-api .
+#
+# The image has the API, pLannotate (the version in uv.lock), BLAST, DIAMOND and Infernal (environment.yml)
+# and the pLannotate databases. It is distroless: no shell or package manager. To get a busybox shell when
+# troubleshooting, build locally with the runtime tag changed to debug-nonroot.
+#
+# amd64 only: bioconda has no arm64 build of BLAST.
+#
+# Base images are pinned by digest for reproducible builds; Dependabot (docker ecosystem) bumps the digests.
+
+# TOOLS — BLAST, DIAMOND and Infernal from bioconda, in /opt/tools. Conda environments only need glibc and
+# libstdc++ from the system (the rest is in the environment), so the runtime stage can copy it as is.
+FROM mambaorg/micromamba:2.4.0@sha256:10bd2dd2e7bfae77e529c76a71f4126c222d74e99b908abc6e210da9eda0f6af AS tools
+
+COPY environment.yml /tmp/environment.yml
+# The image runs as mambauser, which cannot write to /opt. Only this stage runs as root; the runtime does not.
+USER root
+RUN micromamba create --yes --prefix /opt/tools --file /tmp/environment.yml \
+    && micromamba clean --all --yes \
+    # Only the binaries pLannotate runs (and their libraries) are needed: drop the conda metadata and headers
+    && rm -rf /opt/tools/conda-meta /opt/tools/include /opt/tools/share/man /opt/tools/share/doc
+
+# BUILDER — Python, the API and pLannotate, and the pLannotate databases
+FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
+
+# git, to install pLannotate from its repository (it is not on PyPI). Only in the builder stage.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -s /bin/bash app
+USER app
+WORKDIR /home/app
+
+ENV UV_COMPILE_BYTECODE=1
+
+# Keep in sync with the uv version in .github/actions/setup-python
+COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /uvx /usr/local/bin/
+
+# Python itself comes from uv (python-build-standalone), installed under /home/app/python, so that the runtime
+# stage can copy the interpreter together with the venv (its bin/python is a symlink to it). It only needs glibc.
+ENV UV_PYTHON_INSTALL_DIR="/home/app/python"
+ENV UV_PYTHON_PREFERENCE=only-managed
+ENV UV_PYTHON=3.12
+
+# The standalone interpreter ships pip (and ensurepip's bundled wheel), which are not needed to run and show up
+# in vulnerability scans. The venv has no pip (uv sync does not add it).
+RUN uv python install \
+    && rm -rf $UV_PYTHON_INSTALL_DIR/cpython-*/lib/python3*/site-packages/pip* \
+       $UV_PYTHON_INSTALL_DIR/cpython-*/lib/python3*/ensurepip
+
+ENV VIRTUAL_ENV="/home/app/venv"
+ENV UV_PROJECT_ENVIRONMENT=$VIRTUAL_ENV
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY src src
+# The API and pLannotate, without the development tools
+RUN uv sync --frozen --no-default-groups --no-editable
+
+# The pLannotate databases, in the pLannotate package of the venv. The checksum of the download is checked:
+# update it when pLannotate's database bundle changes (sha256sum of plannotate-databases-v<N>.tar.gz)
+ARG PLANNOTATE_DATABASE_SHA256=50b958f1e55119659a5df0eaafbbdfb0f34d29e3e48c8cdb8a50f9a344095589
+RUN PLANNOTATE_DATABASE_SHA256=${PLANNOTATE_DATABASE_SHA256} plannotate setupdb
+
+# RUNTIME
+# cc = glibc + libstdc++/libgcc (needed by the conda tools and compiled wheels like numpy), plus ca-certificates
+# and tzdata. Same Debian release as the builder (bookworm).
+FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS production
+
+WORKDIR /home/app
+# Owned by root, so that the nonroot user that runs the API cannot modify them. Same paths as in the builder:
+# the venv's python symlink points to the interpreter, and its scripts (plannotate) to the venv's python.
+COPY --from=tools --chown=0:0 /opt/tools /opt/tools
+COPY --from=builder --chown=0:0 /home/app/python /home/app/python
+COPY --from=builder --chown=0:0 /home/app/venv /home/app/venv
+ENV VIRTUAL_ENV="/home/app/venv"
+ENV PATH="$VIRTUAL_ENV/bin:/opt/tools/bin:$PATH"
+USER nonroot
+
+# Fail the build (not the running container) if a tool or the databases cannot be used. Exec form, since there
+# is no shell.
+RUN ["blastn", "-version"]
+RUN ["diamond", "version"]
+RUN ["cmscan", "-h"]
+RUN ["python", "-c", "from plannotate._package_data import databases_exist; assert databases_exist()"]
+
+EXPOSE 8000
+
+CMD ["plannotate-api", "--host", "0.0.0.0", "--port", "8000"]
