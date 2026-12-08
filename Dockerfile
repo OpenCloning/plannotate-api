@@ -13,7 +13,7 @@
 
 # TOOLS — BLAST, DIAMOND and Infernal from bioconda, in /opt/tools. Conda environments only need glibc and
 # libstdc++ from the system (the rest is in the environment), so the runtime stage can copy it as is.
-FROM mambaorg/micromamba:2.4.0@sha256:10bd2dd2e7bfae77e529c76a71f4126c222d74e99b908abc6e210da9eda0f6af AS tools
+FROM mambaorg/micromamba:2.10.0@sha256:e1476182cd40eb1f7c0cfae4adec9bfd78f3d7f05c61368306abfdc8939c1198 AS tools
 
 COPY environment.yml /tmp/environment.yml
 # The image runs as mambauser, which cannot write to /opt. Only this stage runs as root; the runtime does not.
