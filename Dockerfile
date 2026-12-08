@@ -24,7 +24,7 @@ RUN micromamba create --yes --prefix /opt/tools --file /tmp/environment.yml \
     && rm -rf /opt/tools/conda-meta /opt/tools/include /opt/tools/share/man /opt/tools/share/doc
 
 # BUILDER — Python, the API and pLannotate, and the pLannotate databases
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS builder
 
 # git, to install pLannotate from its repository (it is not on PyPI). Only in the builder stage.
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
