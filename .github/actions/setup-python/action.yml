@@ -20,7 +20,7 @@ runs:
 
     - name: Install BLAST, DIAMOND and Infernal
       if: inputs.plannotate-tools == 'true'
-      uses: mamba-org/setup-micromamba@v2
+      uses: mamba-org/setup-micromamba@v3
       with:
         environment-file: environment.yml
         cache-environment: true
