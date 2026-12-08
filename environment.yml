@@ -1,0 +1,10 @@
+# BLAST, DIAMOND and Infernal, the tools pLannotate runs. Same versions as pLannotate's environment.yml
+# (keep them in sync when updating pLannotate): its database bundle is built with them.
+name: plannotate-api-tools
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - blast=2.17.0
+  - diamond=2.1.24
+  - infernal=1.1.5

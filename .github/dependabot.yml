@@ -1,0 +1,40 @@
+# Commit prefixes make the PR titles conventional commits (required by semantic-pr-title.yml):
+# runtime dependencies use `deps` (a patch release, listed under "Dependencies" by release-please),
+# dev dependencies use `chore` (no release).
+# Minor and patch updates are grouped into one PR per ecosystem; major updates get their own PRs.
+version: 2
+updates:
+  # Python dependencies, including those of pLannotate (the plannotate dependency group, in the Docker image)
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+      prefix-development: "chore"
+    groups:
+      python-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # Base images of the Dockerfile
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+
+  # GitHub Actions used by the workflows (/ = .github/workflows) and by the composite action.
+  # `ci` prefix: these don't change what is published, so they don't trigger a release.
+  # All updates (including major) in one PR: CI on that PR shows if a new version breaks something.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,70 @@
+[project]
+name = "plannotate-api"
+version = "0.0.0"  # x-release-please-version
+description = "Web API to annotate plasmid sequences with pLannotate, used by OpenCloning."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Manuel Lera-Ramirez", email = "manulera14@gmail.com" }]
+requires-python = ">=3.12,<4"
+# pLannotate is not a dependency: it is not on PyPI, and it is run as a command (`plannotate batch`),
+# like BLAST, DIAMOND and Infernal, which it runs in turn. See the README for how to install it.
+dependencies = [
+    "biopython>=1.87",
+    "fastapi>=0.165.0",
+    "pydantic>=2.7.1",
+    "python-multipart>=0.0.26",
+    "uvicorn>=0.44.0",
+]
+
+[project.urls]
+Repository = "https://github.com/OpenCloning/plannotate-api"
+
+[project.scripts]
+plannotate-api = "plannotate_api.main:serve"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plannotate_api"]
+
+[tool.uv]
+default-groups = ["dev", "test", "plannotate"]
+
+[tool.uv.sources]
+# Upstream master with the db_xref of Swiss-Prot and Rfam hits (mmcguffi/pLannotate#86), not yet in a
+# release. Its version is still 2.0.0, so `plannotate setupdb` downloads the v2.0.0 database bundle.
+plannotate = { git = "https://github.com/mmcguffi/pLannotate", rev = "38468934395caaa36b88d2b61b1c36df097346d3" }
+
+[dependency-groups]
+dev = [
+    "black>=26.10.1",
+    "deptry>=0.25.1",
+    "flake8>=7.5.0",
+    "flake8-bugbear>=26.11.22",
+    "pre-commit>=4.7.0",
+]
+test = [
+    "httpx2>=2.16.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=4.1.0",
+]
+# The `plannotate` command, for the integration tests and the Docker image. It is locked in uv.lock
+# with the rest (so Dependabot follows its dependencies too), but it is not in the published package.
+plannotate = ["plannotate"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+markers = [
+    "integration: annotates with the real pLannotate (needs BLAST, DIAMOND, Infernal and the databases)",
+]
+
+[tool.black]
+skip-string-normalization = true
+line-length = 119
+
+[tool.deptry]
+known_first_party = ["plannotate_api"]
+# python-multipart is used by fastapi to read uploaded files
+per_rule_ignores = { DEP002 = ["python-multipart"] }

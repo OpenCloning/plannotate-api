@@ -1,0 +1,31 @@
+# Git hooks. Install once: uv run pre-commit install
+
+# Test files are compared byte for byte, so no hook may "fix" their whitespace
+exclude: ^tests/test_files/
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: double-quote-string-fixer
+  - repo: https://github.com/psf/black
+    rev: 26.10.1
+    hooks:
+      - id: black
+  - repo: https://github.com/PyCQA/flake8
+    rev: 7.5.0
+    hooks:
+      - id: flake8
+        additional_dependencies: [flake8-bugbear==26.11.22]
+  - repo: local
+    hooks:
+      # Dependencies that are declared but not imported, or imported but not declared
+      - id: deptry
+        name: deptry
+        entry: uv run deptry src
+        language: system
+        pass_filenames: false
+        files: ^(src/.*|pyproject\.toml)$
