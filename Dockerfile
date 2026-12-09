@@ -65,10 +65,13 @@ RUN mkdir /runtime-libs \
        /usr/lib/$(uname -m)-linux-gnu/libgomp.so.1 /runtime-libs/
 
 # BUILDER — Python, the API and pLannotate, and the pLannotate databases
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
+# Plain Debian, not a python image: Python comes from uv (see UV_PYTHON below), so the Python in a python:* image
+# would be unused, and Dependabot would open pull requests to bump it. Same Debian release as the runtime.
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS builder
 
-# git, to install pLannotate from its repository (it is not on PyPI). Only in the builder stage.
-RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+# git, to install pLannotate from its repository (it is not on PyPI), and ca-certificates, to clone it and to
+# download the databases over HTTPS. Only in the builder stage.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -s /bin/bash app
 USER app
@@ -83,6 +86,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e
 # stage can copy the interpreter together with the venv (its bin/python is a symlink to it). It only needs glibc.
 ENV UV_PYTHON_INSTALL_DIR="/home/app/python"
 ENV UV_PYTHON_PREFERENCE=only-managed
+# The Python version of the image
 ENV UV_PYTHON=3.12
 
 # The standalone interpreter ships pip (and ensurepip's bundled wheel), which are not needed to run and show up
