@@ -37,9 +37,10 @@ ARG BLAST_VERSION=2.17.0
 ARG BLAST_SHA256_AMD64=3888112d8207831aa47371d93583c601f058f88b5db22dc782438b039a3a411b
 ARG BLAST_SHA256_ARM64=cb9ac252a1ac8767d90b0bf0a38486f3cb94f71ef9b6b8d194ded19b30250daf
 
-# curl to download; libgomp1 is needed by blastn (as libz and libbz2, already in the base image)
+# curl to download, and the libraries blastn needs that the base image lacks (it has libz, libbz2 and libzstd):
+# libgomp, and libsqlite3 for NCBI's arm64 build
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates libgomp1 \
+    && apt-get install -y --no-install-recommends curl ca-certificates libgomp1 libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY environment.yml /tmp/environment.yml
@@ -58,11 +59,21 @@ RUN case "${TARGETARCH}" in \
     && tar -xzf "/tmp/${archive}" -C /opt/blast/bin --strip-components=2 "ncbi-blast-${BLAST_VERSION}+/bin/blastn" \
     && rm "/tmp/${archive}"
 
-# Libraries blastn needs that the distroless runtime lacks. Copied to the runtime stage below, keeping their path
-# (/usr/lib/<arch>-linux-gnu/). Same Debian release as the runtime (bookworm = debian12).
-RUN mkdir /runtime-libs \
-    && cp -L --parents /usr/lib/$(uname -m)-linux-gnu/libz.so.1 /usr/lib/$(uname -m)-linux-gnu/libbz2.so.1 \
-       /usr/lib/$(uname -m)-linux-gnu/libgomp.so.1 /runtime-libs/
+# The libraries blastn needs, except those of the distroless runtime (glibc, libstdc++ and libgcc_s), as ldd lists
+# them: they differ between NCBI's builds (the arm64 one also needs libsqlite3 and libzstd). Copied to the runtime
+# stage below, keeping their path (/usr/lib/<arch>-linux-gnu/). Same Debian release as the runtime
+# (bookworm = debian12). The build fails if blastn needs a library that is not installed.
+RUN ldd /opt/blast/bin/blastn \
+    && if ldd /opt/blast/bin/blastn | grep -q 'not found'; then \
+        echo "blastn needs libraries that are not installed: add them to apt-get install above" >&2; exit 1; \
+    fi \
+    && mkdir /runtime-libs \
+    && ldd /opt/blast/bin/blastn | awk '$2 == "=>" && $3 ~ /^\// {print $1}' \
+       | grep -vE '^(libc|libm|libdl|libpthread|libresolv|librt|libstdc\+\+|libgcc_s)\.so' \
+       | while read -r library; do \
+           cp -L --parents "/usr/lib/$(uname -m)-linux-gnu/${library}" /runtime-libs/ || exit 1; \
+       done \
+    && find /runtime-libs -type f
 
 # BUILDER — Python, the API and pLannotate, and the pLannotate databases
 # Plain Debian, not a python image: Python comes from uv (see UV_PYTHON below), so the Python in a python:* image
