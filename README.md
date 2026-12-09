@@ -18,6 +18,11 @@ docker run --rm -p 8000:8000 manulera/plannotate-api-v2
 The image is built for amd64 only, because bioconda has no arm64 build of BLAST. On an Apple Silicon
 Mac, Docker runs it under emulation (add `--platform linux/amd64`), which is slower.
 
+To run the container with a read-only root filesystem (`--read-only`, or `read_only: true` in docker compose),
+give it a writable `/tmp`, e.g. `--tmpfs /tmp` (`tmpfs: [/tmp]` in docker compose). The API writes temporary files
+there: uploads larger than 1 MB while they are received, the socket of the server that starts the annotation
+processes, and the query and results files of each BLAST, DIAMOND and Infernal search.
+
 To annotate a file:
 
 ```bash
