@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/OpenCloning/plannotate-api/compare/v1.0.0...v1.0.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* add the libraries of NCBI's arm64 blastn to the image ([#9](https://github.com/OpenCloning/plannotate-api/issues/9)) ([667720c](https://github.com/OpenCloning/plannotate-api/commit/667720c7a3f350b484e6adf22a2bda524352b114))
+
 ## 1.0.0 (2026-12-09)
 
 
