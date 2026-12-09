@@ -70,17 +70,25 @@ jobs:
           REQUIRE_PLANNOTATE: '1'
         run: uv run pytest -m integration --tb=short -v
 
-  # Build the image (amd64 only: releases also build and test arm64), and annotate a plasmid with it, run as in
-  # production (read-only root filesystem)
+  # Build the image for each architecture, on a runner of that architecture (no emulation), as releases do, and
+  # annotate a plasmid with it, run as in production (read-only root filesystem). The two architectures get
+  # different BLAST builds and libraries (see the Dockerfile), so both are tested before a release.
   docker:
-    runs-on: ubuntu-latest
+    strategy:
+      # Test both even if one fails, to see whether a problem is in one architecture or in both
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux/amd64, runner: ubuntu-latest }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           load: true
           tags: ${{ env.IMAGE }}
       - name: Annotate a plasmid with the image
