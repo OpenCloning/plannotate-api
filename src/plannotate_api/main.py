@@ -14,6 +14,7 @@ from fastapi.responses import RedirectResponse
 from plannotate.validation import VALID_FASTA_EXTS, VALID_GENBANK_EXTS, InvalidSequenceError, validate_sequence
 
 from .annotation import AnnotationCancelled, AnnotationError, AnnotationTimeout, annotate_to_genbank, run_in_process
+from .observability.middleware import RequestContextMiddleware, register_error_handlers
 from .settings import settings
 
 # pLannotate's extensions, plus SnapGene files
@@ -22,18 +23,19 @@ FASTA_EXTENSIONS = VALID_FASTA_EXTS
 SNAPGENE_EXTENSIONS = ['.dna']
 
 # Status of requests whose client disconnected (the nginx convention). Nobody receives the response: it is only
-# for the access log.
+# for the request_completed log.
 CLIENT_CLOSED_REQUEST = 499
 
 # The function that annotates, run in a process of its own (the tests replace it)
 annotate_function = annotate_to_genbank
 
-app = FastAPI(
+fastapi_app = FastAPI(
     title='pLannotate API',
     version=version('plannotate-api'),
     # Larger requests are refused (413) while they are received, before they are read into memory
     max_body_size=int(settings.MAX_REQUEST_BODY_SIZE_MB * 1024 * 1024),
 )
+register_error_handlers(fastapi_app)
 
 # Annotations running at the same time
 annotation_slots = asyncio.Semaphore(settings.PLANNOTATE_WORKERS)
@@ -41,7 +43,7 @@ annotation_slots = asyncio.Semaphore(settings.PLANNOTATE_WORKERS)
 waiting_requests = 0
 
 
-@app.get('/', include_in_schema=False)
+@fastapi_app.get('/', include_in_schema=False)
 def root() -> RedirectResponse:
     return RedirectResponse(url='/docs')
 
@@ -71,7 +73,7 @@ def safe_name(name: str) -> str:
     return re.sub(r'[^A-Za-z0-9._-]+', '_', name).strip('_.') or 'construct'
 
 
-@app.post(
+@fastapi_app.post(
     '/annotate',
     response_class=Response,
     responses={200: {'content': {'text/plain': {}}, 'description': 'GenBank file'}},
@@ -141,14 +143,6 @@ async def annotate_sequence(
     )
 
 
-def serve() -> None:  # pragma: no cover
-    """Run the API with uvicorn (the `plannotate-api` command)."""
-    import argparse
-
-    import uvicorn
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--host', default='127.0.0.1')
-    parser.add_argument('--port', type=int, default=8000)
-    arguments = parser.parse_args()
-    uvicorn.run(app, host=arguments.host, port=arguments.port)
+# The app that gunicorn serves (see observability/gunicorn_conf.py): request IDs and the request_completed log
+# around the API
+app = RequestContextMiddleware(fastapi_app)

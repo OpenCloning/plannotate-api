@@ -1,6 +1,7 @@
 """Annotate sequences with pLannotate, each in a process of its own, so that it can be stopped."""
 
 import asyncio
+import logging.config
 import multiprocessing
 import os
 import signal
@@ -8,6 +9,9 @@ from collections.abc import Awaitable, Callable
 from multiprocessing.connection import Connection
 
 from plannotate.models import Construct
+
+from .observability.context import current_request_id
+from .observability.logging_config import build_logging_config
 
 # Processes are forked from a server process that has already imported pLannotate (and pandas, Biopython...),
 # so they start in milliseconds. Not forked from the API process itself, which has threads and an event loop.
@@ -36,10 +40,13 @@ def annotate_to_genbank(sequence: str, name: str, circular: bool, fast: bool, co
     return construct.to_genbank()
 
 
-def _child(connection: Connection, function: Callable[..., str], arguments: tuple) -> None:
+def _child(connection: Connection, function: Callable[..., str], arguments: tuple, request_id: str | None) -> None:
     # A process group of its own, so that it can be killed with the processes it starts (BLAST, DIAMOND and
     # Infernal), instead of leaving them using CPU until they finish
     os.setsid()
+    # The process does not inherit the logging of the API (it is forked from the forkserver, not from the API):
+    # set it up again, with the ID of the request, so that pLannotate's logs are JSON and tied to the request
+    logging.config.dictConfig(build_logging_config(request_id=request_id))
     try:
         connection.send(('ok', function(*arguments)))
     except Exception as exc:
@@ -71,7 +78,7 @@ async def run_in_process(
     - when the task is cancelled (e.g. the server is shutting down): the cancellation goes on.
     """
     receiver, sender = _context.Pipe(duplex=False)
-    process = _context.Process(target=_child, args=(sender, function, arguments), daemon=True)
+    process = _context.Process(target=_child, args=(sender, function, arguments, current_request_id()), daemon=True)
     process.start()
     sender.close()
     loop = asyncio.get_running_loop()

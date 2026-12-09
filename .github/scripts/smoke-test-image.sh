@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the image as in production (read-only root filesystem, writable /tmp), annotate a plasmid with it, and
-# compare its features with tests/test_files/pACYC184_expected_features.txt. Used by CI and by releases, on each
-# architecture, so that the image gives the same annotations on all of them.
+# compare its features with tests/test_files/pACYC184_expected_features.txt. Then check that every line it logged is
+# JSON. Used by CI and by releases, on each architecture, so that the image gives the same annotations on all of them.
 #
 # Usage: .github/scripts/smoke-test-image.sh <image> [port]
 set -euo pipefail
@@ -30,3 +30,16 @@ if ! diff -u "$expected" <(grep -E '^     [^ ]|/label=|/db_xref=' "$output"); th
     exit 1
 fi
 echo "pACYC184: features as expected"
+
+# Every line logged is a JSON object, and the annotation was logged as request_completed
+logs="$(docker logs "$name" 2>&1)"
+if ! jq -se 'all(type == "object")' <<< "$logs" > /dev/null; then
+    echo "The logs are not all JSON objects" >&2
+    exit 1
+fi
+if ! jq -se 'any(.message == "request_completed" and .route == "/annotate" and .status == 200)' <<< "$logs" \
+    > /dev/null; then
+    echo "The annotation was not logged as request_completed" >&2
+    exit 1
+fi
+echo "Logs: JSON"
