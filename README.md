@@ -50,9 +50,24 @@ Environment variables (`docker run -e ...`):
 | `PLANNOTATE_TIMEOUT`       | `300`   | seconds an annotation may run; then it is stopped and the request fails (504) |
 | `MAX_SEQUENCE_LENGTH`      | `20000` | longest sequence accepted, in bases                                            |
 | `MAX_REQUEST_BODY_SIZE_MB` | `5`     | largest request accepted, in MB (413 otherwise)                                |
+| `GUNICORN_WORKERS`         | `1`     | gunicorn worker processes; each has its own `PLANNOTATE_WORKERS` and `PLANNOTATE_MAX_WAITING` |
+| `GUNICORN_TIMEOUT`         | `30`    | seconds a worker may stop answering gunicorn before it is restarted (not a limit on requests) |
+| `LOG_LEVEL`                | `info`  | `debug`, `info`, `warning` or `error`                                          |
 
 Each annotation runs in a process of its own, so that when it takes longer than `PLANNOTATE_TIMEOUT` it can be
-stopped, together with the BLAST, DIAMOND or Infernal search it is running.
+stopped, together with the BLAST, DIAMOND or Infernal search it is running. The API is served by
+[gunicorn](https://gunicorn.org/) with uvicorn workers. One worker is enough, since it only waits for the
+annotation processes; more workers multiply the number of annotations that run and wait at the same time.
+
+## Logs
+
+The logs are written to stdout as one JSON object per line, as in OpenCloning, with `timestamp`, `level`,
+`message`, `logger`, `pid`, `version` and `request_id`. Each request gets an ID, returned in the `X-Request-ID`
+header and added to every log line written while handling it, including those of pLannotate in the annotation
+process. Instead of access logs, each request is logged once as `request_completed`, with its `method`, `route`,
+`status` and `duration_ms`, and the reason of the failure for 5xx responses (`detail`). Query strings, file
+contents, sequence names and client addresses are not logged. Unhandled errors are logged once, as
+`unhandled_exception` with the traceback in `exc_info`, and answered with a generic 500 that has the request ID.
 
 ## Running it without Docker
 
@@ -69,9 +84,12 @@ mamba activate plannotate-api-tools
 # The API and pLannotate (the version in uv.lock), then the pLannotate databases
 uv sync
 uv run plannotate setupdb
-# Serve on http://localhost:8000
-uv run plannotate-api
+# Serve on http://localhost:8000, as the Docker image does (which serves on 0.0.0.0:8000)
+uv run gunicorn -c python:plannotate_api.observability.gunicorn_conf --bind 127.0.0.1:8000
 ```
+
+Stop it with Ctrl-C, and start it again to use changes to the code: gunicorn's `--reload` does not restart
+uvicorn workers.
 
 ## Development
 

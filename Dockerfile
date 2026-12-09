@@ -135,4 +135,5 @@ RUN ["python", "-c", "from plannotate._package_data import databases_exist; asse
 
 EXPOSE 8000
 
-CMD ["plannotate-api", "--host", "0.0.0.0", "--port", "8000"]
+# The app, the port (8000) and the logs are set in gunicorn_conf
+CMD ["gunicorn", "-c", "python:plannotate_api.observability.gunicorn_conf"]

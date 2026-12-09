@@ -9,18 +9,19 @@ requires-python = ">=3.12,<4"
 dependencies = [
     "biopython>=1.87",
     "fastapi>=0.165.0",
+    "gunicorn>=27.0.1",
     # From its repository (see [tool.uv.sources]): pLannotate is not on PyPI
     "plannotate",
     "pydantic>=2.7.1",
+    "python-json-logger>=4.2.0,<5",
     "python-multipart>=0.0.26",
+    "starlette>=1.3.1",
     "uvicorn>=0.44.0",
+    "uvicorn-worker>=0.4.0,<0.5",
 ]
 
 [project.urls]
 Repository = "https://github.com/OpenCloning/plannotate-api"
-
-[project.scripts]
-plannotate-api = "plannotate_api.main:serve"
 
 [build-system]
 requires = ["hatchling"]
@@ -66,5 +67,5 @@ line-length = 119
 
 [tool.deptry]
 known_first_party = ["plannotate_api"]
-# python-multipart is used by fastapi to read uploaded files
-per_rule_ignores = { DEP002 = ["python-multipart"] }
+# python-multipart is used by fastapi to read uploaded files; gunicorn, uvicorn and uvicorn-worker serve the app
+per_rule_ignores = { DEP002 = ["python-multipart", "gunicorn", "uvicorn", "uvicorn-worker"] }

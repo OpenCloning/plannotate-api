@@ -73,3 +73,22 @@ def wait_until_gone(pid: int, seconds: float = 5) -> bool:
             return True
         time.sleep(0.1)
     return False
+
+
+def annotate_report_logging(sequence: str, name: str, circular: bool, fast: bool, cores: int) -> str:
+    """Return, as JSON, the lines that a warning is written as by the logging of the process: in its main thread,
+    and in another thread (pLannotate runs its searches in threads)."""
+    import logging
+    from concurrent.futures import ThreadPoolExecutor
+
+    [handler] = logging.getLogger().handlers
+
+    def log_line() -> str:
+        record = logging.LogRecord('plannotate.fake', logging.WARNING, __file__, 1, 'pLannotate_warning', None, None)
+        for log_filter in handler.filters:
+            log_filter.filter(record)
+        return handler.format(record)
+
+    with ThreadPoolExecutor(1) as executor:
+        in_thread = executor.submit(log_line).result()
+    return json.dumps({'main_thread': log_line(), 'other_thread': in_thread})
