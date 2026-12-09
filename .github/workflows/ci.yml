@@ -70,7 +70,8 @@ jobs:
           REQUIRE_PLANNOTATE: '1'
         run: uv run pytest -m integration --tb=short -v
 
-  # Build the image, and annotate a plasmid with it, run as in production (read-only root filesystem)
+  # Build the image (amd64 only: releases also build and test arm64), and annotate a plasmid with it, run as in
+  # production (read-only root filesystem)
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -82,25 +83,8 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: ${{ env.IMAGE }}
-      - name: Start the API
-        run: |
-          docker run -d --name plannotate-api -p 8000:8000 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256M "$IMAGE"
-          for _ in $(seq 1 30); do
-            curl -sf http://localhost:8000/docs > /dev/null && exit 0
-            sleep 1
-          done
-          docker logs plannotate-api
-          exit 1
-      - name: Annotate a plasmid
-        run: |
-          curl -sf -F "file=@tests/test_files/pACYC184.fa" "http://localhost:8000/annotate?circular=true" -o annotated.gb
-          head -n 1 annotated.gb
-          grep -q '/label="CmR"' annotated.gb
-          grep -q '/db_xref="UniProtKB/Swiss-Prot:' annotated.gb
-          grep -q '/db_xref="RFAM:' annotated.gb
-      - name: Logs of the API
-        if: always()
-        run: docker logs plannotate-api
+      - name: Annotate a plasmid with the image
+        run: .github/scripts/smoke-test-image.sh "$IMAGE"
       - name: Trivy vulnerability scan (report only)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

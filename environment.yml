@@ -1,5 +1,7 @@
 # BLAST, DIAMOND and Infernal, the tools pLannotate runs. Same versions as pLannotate's environment.yml
 # (keep them in sync when updating pLannotate): its database bundle is built with them.
+# The Docker image installs DIAMOND and Infernal from here, and BLAST from NCBI at this version (see the Dockerfile,
+# whose BLAST_VERSION must match). bioconda has blast 2.17.0 for linux-64 and osx-arm64, but not linux-aarch64.
 name: plannotate-api-tools
 channels:
   - conda-forge

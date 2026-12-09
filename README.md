@@ -15,8 +15,8 @@ The easiest way. The image includes pLannotate, BLAST, DIAMOND, Infernal and the
 docker run --rm -p 8000:8000 manulera/plannotate-api-v2
 ```
 
-The image is built for amd64 only, because bioconda has no arm64 build of BLAST. On an Apple Silicon
-Mac, Docker runs it under emulation (add `--platform linux/amd64`), which is slower.
+The image is built for amd64 (Intel and AMD processors) and arm64 (e.g. Apple Silicon Macs): Docker picks the
+right one. BLAST comes from NCBI's builds in both, DIAMOND and Infernal from bioconda.
 
 To run the container with a read-only root filesystem (`--read-only`, or `read_only: true` in docker compose),
 give it a writable `/tmp`, e.g. `--tmpfs /tmp` (`tmpfs: [/tmp]` in docker compose). The API writes temporary files
@@ -57,6 +57,10 @@ stopped, together with the BLAST, DIAMOND or Infernal search it is running.
 ## Running it without Docker
 
 pLannotate needs BLAST, DIAMOND and Infernal on the `PATH`, and its databases.
+
+On Linux arm64, bioconda has no build of the BLAST version in `environment.yml`: remove it from the file, and
+install `blastn` from [NCBI's builds](https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/) instead, as the
+Dockerfile does.
 
 ```bash
 # BLAST, DIAMOND and Infernal (the versions pLannotate uses), e.g. with conda / mamba / micromamba

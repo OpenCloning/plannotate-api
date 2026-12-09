@@ -3,25 +3,66 @@
 #
 # Production: docker build -t plannotate-api .
 #
-# The image has the API, pLannotate (the version in uv.lock), BLAST, DIAMOND and Infernal (environment.yml)
-# and the pLannotate databases. It is distroless: no shell or package manager. To get a busybox shell when
-# troubleshooting, build locally with the runtime tag changed to debug-nonroot.
+# The image has the API, pLannotate (the version in uv.lock), BLAST, DIAMOND and Infernal (the versions in
+# environment.yml) and the pLannotate databases. It is distroless: no shell or package manager. To get a busybox
+# shell when troubleshooting, build locally with the runtime tag changed to debug-nonroot.
 #
-# amd64 only: bioconda has no arm64 build of BLAST.
+# Built for linux/amd64 and linux/arm64 (e.g. Apple Silicon Macs): docker build --platform linux/arm64 ...
 #
-# Base images are pinned by digest for reproducible builds; Dependabot (docker ecosystem) bumps the digests.
+# Base images are pinned by digest (multi-arch index) for reproducible builds; Dependabot (docker ecosystem) bumps
+# the digests.
 
-# TOOLS — BLAST, DIAMOND and Infernal from bioconda, in /opt/tools. Conda environments only need glibc and
-# libstdc++ from the system (the rest is in the environment), so the runtime stage can copy it as is.
+# TOOLS — DIAMOND and Infernal from bioconda, in /opt/tools. Conda environments only need glibc and libstdc++ from
+# the system (the rest is in the environment), so the runtime stage can copy it as is.
 FROM mambaorg/micromamba:2.4.0@sha256:10bd2dd2e7bfae77e529c76a71f4126c222d74e99b908abc6e210da9eda0f6af AS tools
 
 COPY environment.yml /tmp/environment.yml
 # The image runs as mambauser, which cannot write to /opt. Only this stage runs as root; the runtime does not.
 USER root
-RUN micromamba create --yes --prefix /opt/tools --file /tmp/environment.yml \
+# BLAST comes from NCBI instead (see the blast stage): bioconda has no linux/arm64 build of the version we use
+RUN grep -v -- '- blast=' /tmp/environment.yml > /tmp/environment-no-blast.yml \
+    && micromamba create --yes --prefix /opt/tools --file /tmp/environment-no-blast.yml \
     && micromamba clean --all --yes \
     # Only the binaries pLannotate runs (and their libraries) are needed: drop the conda metadata and headers
     && rm -rf /opt/tools/conda-meta /opt/tools/include /opt/tools/share/man /opt/tools/share/doc
+
+# BLAST — blastn (the only BLAST program pLannotate runs to annotate) from NCBI's builds, which exist for both
+# architectures. Same version as in environment.yml (checked below), and gives the same annotations as bioconda's.
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS blast
+
+# Set by docker buildx: amd64 or arm64
+ARG TARGETARCH
+ARG BLAST_VERSION=2.17.0
+# sha256sum of ncbi-blast-<version>+-<x64|aarch64>-linux.tar.gz: update them with BLAST_VERSION
+ARG BLAST_SHA256_AMD64=3888112d8207831aa47371d93583c601f058f88b5db22dc782438b039a3a411b
+ARG BLAST_SHA256_ARM64=cb9ac252a1ac8767d90b0bf0a38486f3cb94f71ef9b6b8d194ded19b30250daf
+
+# curl to download; libgomp1 is needed by blastn (as libz and libbz2, already in the base image)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY environment.yml /tmp/environment.yml
+RUN grep -q -- "- blast=${BLAST_VERSION}\$" /tmp/environment.yml \
+    || { echo "BLAST_VERSION ${BLAST_VERSION} is not the version in environment.yml" >&2; exit 1; }
+
+RUN case "${TARGETARCH}" in \
+        amd64) ncbi_arch=x64; sha256="${BLAST_SHA256_AMD64}" ;; \
+        arm64) ncbi_arch=aarch64; sha256="${BLAST_SHA256_ARM64}" ;; \
+        *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && archive="ncbi-blast-${BLAST_VERSION}+-${ncbi_arch}-linux.tar.gz" \
+    && curl -fsSL -o "/tmp/${archive}" "https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/${BLAST_VERSION}/${archive}" \
+    && echo "${sha256}  /tmp/${archive}" | sha256sum -c - \
+    && mkdir -p /opt/blast/bin \
+    && tar -xzf "/tmp/${archive}" -C /opt/blast/bin --strip-components=2 "ncbi-blast-${BLAST_VERSION}+/bin/blastn" \
+    && rm "/tmp/${archive}"
+
+# Libraries blastn needs that the distroless runtime lacks. Copied to the runtime stage below, keeping their path
+# (/usr/lib/<arch>-linux-gnu/). Same Debian release as the runtime (bookworm = debian12).
+RUN mkdir /runtime-libs \
+    && cp -L --parents /usr/lib/$(uname -m)-linux-gnu/libz.so.1 /usr/lib/$(uname -m)-linux-gnu/libbz2.so.1 \
+       /usr/lib/$(uname -m)-linux-gnu/libgomp.so.1 /runtime-libs/
 
 # BUILDER — Python, the API and pLannotate, and the pLannotate databases
 FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS builder
@@ -73,10 +114,12 @@ WORKDIR /home/app
 # Owned by root, so that the nonroot user that runs the API cannot modify them. Same paths as in the builder:
 # the venv's python symlink points to the interpreter, and its scripts (plannotate) to the venv's python.
 COPY --from=tools --chown=0:0 /opt/tools /opt/tools
+COPY --from=blast --chown=0:0 /opt/blast /opt/blast
+COPY --from=blast /runtime-libs/ /
 COPY --from=builder --chown=0:0 /home/app/python /home/app/python
 COPY --from=builder --chown=0:0 /home/app/venv /home/app/venv
 ENV VIRTUAL_ENV="/home/app/venv"
-ENV PATH="$VIRTUAL_ENV/bin:/opt/tools/bin:$PATH"
+ENV PATH="$VIRTUAL_ENV/bin:/opt/blast/bin:/opt/tools/bin:$PATH"
 USER nonroot
 
 # Fail the build (not the running container) if a tool or the databases cannot be used. Exec form, since there
