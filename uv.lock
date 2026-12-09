@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "plannotate-api"
-version = "1.0.0"
+version = "1.0.1"
 source = { editable = "." }
 default-groups = ["dev", "test"]
 dependencies = [
