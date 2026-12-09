@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <4"
 
 [[package]]
@@ -641,8 +641,9 @@ dependencies = [
 
 [[package]]
 name = "plannotate-api"
-version = "0.0.0"
+version = "1.0.0"
 source = { editable = "." }
+default-groups = ["dev", "test"]
 dependencies = [
     { name = "biopython" },
     { name = "fastapi" },
