@@ -37,12 +37,14 @@ The features of the uploaded file are not kept: the result has only those found 
 
 Environment variables (`docker run -e ...`):
 
-| variable              | default | what it does                                                                   |
-| --------------------- | ------- | ------------------------------------------------------------------------------ |
-| `PLANNOTATE_WORKERS`  | `2`     | annotations run at the same time; other requests wait for their turn           |
-| `PLANNOTATE_CORES`    | `1`     | cores that each annotation uses                                                |
-| `PLANNOTATE_TIMEOUT`  | `300`   | seconds an annotation may run; then it is stopped and the request fails (504) |
-| `MAX_SEQUENCE_LENGTH` | `20000` | longest sequence accepted, in bases                                            |
+| variable                   | default | what it does                                                                   |
+| -------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `PLANNOTATE_WORKERS`       | `2`     | annotations run at the same time; other requests wait for their turn           |
+| `PLANNOTATE_MAX_WAITING`   | `10`    | requests that may wait for their turn; further requests are refused (503)      |
+| `PLANNOTATE_CORES`         | `1`     | cores that each annotation uses                                                |
+| `PLANNOTATE_TIMEOUT`       | `300`   | seconds an annotation may run; then it is stopped and the request fails (504) |
+| `MAX_SEQUENCE_LENGTH`      | `20000` | longest sequence accepted, in bases                                            |
+| `MAX_REQUEST_BODY_SIZE_MB` | `5`     | largest request accepted, in MB (413 otherwise)                                |
 
 Each annotation runs in a process of its own, so that when it takes longer than `PLANNOTATE_TIMEOUT` it can be
 stopped, together with the BLAST, DIAMOND or Infernal search it is running.

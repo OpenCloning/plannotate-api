@@ -33,6 +33,12 @@ def annotate_large(sequence: str, name: str, circular: bool, fast: bool, cores: 
     return 'x' * 10_000_000
 
 
+def annotate_slow(sequence: str, name: str, circular: bool, fast: bool, cores: int) -> str:
+    """annotate_ok, after 2 seconds."""
+    time.sleep(2)
+    return annotate_ok(sequence, name, circular, fast, cores)
+
+
 def annotate_fail(sequence: str, name: str, circular: bool, fast: bool, cores: int) -> str:
     raise RuntimeError('blastn failed (exit code 2): BLAST Database error')
 

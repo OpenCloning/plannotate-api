@@ -28,10 +28,17 @@ CLIENT_CLOSED_REQUEST = 499
 # The function that annotates, run in a process of its own (the tests replace it)
 annotate_function = annotate_to_genbank
 
-app = FastAPI(title='pLannotate API', version=version('plannotate-api'))
+app = FastAPI(
+    title='pLannotate API',
+    version=version('plannotate-api'),
+    # Larger requests are refused (413) while they are received, before they are read into memory
+    max_body_size=int(settings.MAX_REQUEST_BODY_SIZE_MB * 1024 * 1024),
+)
 
 # Annotations running at the same time
 annotation_slots = asyncio.Semaphore(settings.PLANNOTATE_WORKERS)
+# Requests waiting for a slot. Each holds its sequence in memory, so their number is limited too.
+waiting_requests = 0
 
 
 @app.get('/', include_in_schema=False)
@@ -91,7 +98,18 @@ async def annotate_sequence(
     record_name = record.name if record.name not in ('', '<unknown name>') else Path(file_name).stem
     name = safe_name(record_name)
 
-    async with annotation_slots:
+    # Refuse the request if it would have to wait and the queue is full, instead of letting requests pile up.
+    # No await between this check and the increment below, so no other request can run in between.
+    global waiting_requests
+    if annotation_slots.locked() and waiting_requests >= settings.PLANNOTATE_MAX_WAITING:
+        raise HTTPException(503, 'Too many annotations waiting, try again later', headers={'Retry-After': '10'})
+    waiting_requests += 1
+    try:
+        await annotation_slots.acquire()
+    finally:
+        waiting_requests -= 1
+
+    try:
         # The client may have given up while the request waited for its turn: then there is nothing to annotate for
         if await request.is_disconnected():
             raise HTTPException(CLIENT_CLOSED_REQUEST, 'the client disconnected')
@@ -113,6 +131,8 @@ async def annotate_sequence(
             raise HTTPException(504, str(exc)) from exc
         except AnnotationError as exc:
             raise HTTPException(500, f'pLannotate failed: {exc}') from exc
+    finally:
+        annotation_slots.release()
 
     return Response(
         content=genbank,

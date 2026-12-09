@@ -1,7 +1,9 @@
 """Tests of the API, with pLannotate replaced by the functions of fake_annotation.py."""
 
+import asyncio
 import io
 import json
+import threading
 import time
 import uuid
 
@@ -9,6 +11,7 @@ import pytest
 from Bio import SeqIO
 from fake_annotation import child_pid_file, wait_until_gone
 
+from plannotate_api import main
 from plannotate_api.settings import settings
 
 
@@ -145,3 +148,55 @@ def test_timeout_kills_the_annotation_and_its_tools(client, fake_annotation, mon
     pid_file = child_pid_file(name)
     assert wait_until_gone(int(pid_file.read_text()))
     pid_file.unlink()
+
+
+def test_request_too_large(client, fake_annotation):
+    # FastAPI's max_body_size (MAX_REQUEST_BODY_SIZE_MB, 5 MB by default) refuses it before the endpoint runs
+    response = post_file(client, 'seq.fa', '>seq\n' + 'A' * (6 * 1024 * 1024))
+    assert response.status_code == 413
+
+
+def test_too_many_waiting(client, fake_annotation, monkeypatch):
+    # One annotation at a time, and no request may wait for its turn
+    fake_annotation('annotate_slow')
+    monkeypatch.setattr(main, 'annotation_slots', asyncio.Semaphore(1))
+    monkeypatch.setattr(settings, 'PLANNOTATE_MAX_WAITING', 0)
+
+    responses = {}
+    first = threading.Thread(target=lambda: responses.update(first=post_file(client, 'seq.fa', '>seq\nACGT\n')))
+    first.start()
+    # Wait until the first request holds the only slot
+    deadline = time.monotonic() + 5
+    while not main.annotation_slots.locked() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    response = post_file(client, 'seq.fa', '>seq\nACGT\n')
+    assert response.status_code == 503
+    assert response.headers['retry-after'] == '10'
+    assert response.json()['detail'] == 'Too many annotations waiting, try again later'
+
+    first.join()
+    assert responses['first'].status_code == 200
+    assert main.waiting_requests == 0
+
+
+def test_requests_wait_for_their_turn(client, fake_annotation, monkeypatch):
+    # One annotation at a time, and one request may wait: both are annotated
+    fake_annotation('annotate_slow')
+    monkeypatch.setattr(main, 'annotation_slots', asyncio.Semaphore(1))
+    monkeypatch.setattr(settings, 'PLANNOTATE_MAX_WAITING', 1)
+
+    responses = {}
+    threads = [
+        threading.Thread(target=lambda key=key: responses.update({key: post_file(client, 'seq.fa', '>seq\nACGT\n')}))
+        for key in ('first', 'second')
+    ]
+    start = time.monotonic()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert [response.status_code for response in responses.values()] == [200, 200]
+    # One after the other (2 seconds each), not at the same time
+    assert time.monotonic() - start >= 4
+    assert main.waiting_requests == 0
