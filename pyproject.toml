@@ -3,7 +3,7 @@ name = "plannotate-api"
 version = "0.0.0"  # x-release-please-version
 description = "Web API to annotate plasmid sequences with pLannotate, used by OpenCloning. Released as a Docker image."
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-only"
 authors = [{ name = "Manuel Lera-Ramirez", email = "manulera14@gmail.com" }]
 requires-python = ">=3.12,<4"
 dependencies = [

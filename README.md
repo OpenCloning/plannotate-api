@@ -94,3 +94,8 @@ Releases are made with [release-please](https://github.com/googleapis/release-pl
 [conventional commit](https://www.conventionalcommits.org/) titles of the pull requests (they are
 squash-merged). Each push to `master` updates the release pull request; merging it tags the version and
 publishes the Docker image to Docker Hub (`manulera/plannotate-api-v2:<version>` and `:latest`).
+
+## Licence
+
+GPL-3.0, the licence of [pLannotate](https://github.com/mmcguffi/pLannotate), which the API imports and the
+Docker image includes. See [LICENSE](LICENSE).
