@@ -1,6 +1,6 @@
 [project]
 name = "plannotate-api"
-version = "1.0.0"  # x-release-please-version
+version = "1.0.1"  # x-release-please-version
 description = "Web API to annotate plasmid sequences with pLannotate, used by OpenCloning. Released as a Docker image."
 readme = "README.md"
 license = "GPL-3.0-only"
