@@ -9,17 +9,21 @@ from typing import Annotated
 
 from Bio import SeqIO
 from Bio.SeqRecord import SeqRecord
-from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import RedirectResponse
 from plannotate.validation import VALID_FASTA_EXTS, VALID_GENBANK_EXTS, InvalidSequenceError, validate_sequence
 
-from .annotation import AnnotationError, AnnotationTimeout, annotate_to_genbank, run_in_process
+from .annotation import AnnotationCancelled, AnnotationError, AnnotationTimeout, annotate_to_genbank, run_in_process
 from .settings import settings
 
 # pLannotate's extensions, plus SnapGene files
 GENBANK_EXTENSIONS = VALID_GENBANK_EXTS
 FASTA_EXTENSIONS = VALID_FASTA_EXTS
 SNAPGENE_EXTENSIONS = ['.dna']
+
+# Status of requests whose client disconnected (the nginx convention). Nobody receives the response: it is only
+# for the access log.
+CLIENT_CLOSED_REQUEST = 499
 
 # The function that annotates, run in a process of its own (the tests replace it)
 annotate_function = annotate_to_genbank
@@ -66,6 +70,7 @@ def safe_name(name: str) -> str:
     responses={200: {'content': {'text/plain': {}}, 'description': 'GenBank file'}},
 )
 async def annotate_sequence(
+    request: Request,
     file: Annotated[UploadFile, File(description='GenBank, FASTA or SnapGene (.dna) file with one sequence')],
     circular: Annotated[
         bool, Query(description='Treat the sequence as circular (a GenBank file marked circular is anyway)')
@@ -87,6 +92,9 @@ async def annotate_sequence(
     name = safe_name(record_name)
 
     async with annotation_slots:
+        # The client may have given up while the request waited for its turn: then there is nothing to annotate for
+        if await request.is_disconnected():
+            raise HTTPException(CLIENT_CLOSED_REQUEST, 'the client disconnected')
         try:
             genbank = await run_in_process(
                 annotate_function,
@@ -96,7 +104,11 @@ async def annotate_sequence(
                 fast,
                 settings.PLANNOTATE_CORES,
                 timeout=settings.PLANNOTATE_TIMEOUT,
+                # Stops the annotation if the client goes away, instead of running it until it ends or times out
+                is_disconnected=request.is_disconnected,
             )
+        except AnnotationCancelled as exc:
+            raise HTTPException(CLIENT_CLOSED_REQUEST, str(exc)) from exc
         except AnnotationTimeout as exc:
             raise HTTPException(504, str(exc)) from exc
         except AnnotationError as exc:

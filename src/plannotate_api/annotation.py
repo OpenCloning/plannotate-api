@@ -4,7 +4,7 @@ import asyncio
 import multiprocessing
 import os
 import signal
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from multiprocessing.connection import Connection
 
 from plannotate.models import Construct
@@ -24,6 +24,10 @@ class AnnotationError(RuntimeError):
 
 class AnnotationTimeout(RuntimeError):
     """pLannotate did not finish in time, and was stopped."""
+
+
+class AnnotationCancelled(RuntimeError):
+    """The client disconnected before pLannotate finished, so it was stopped."""
 
 
 def annotate_to_genbank(sequence: str, name: str, circular: bool, fast: bool, cores: int) -> str:
@@ -52,12 +56,19 @@ def _kill(process: multiprocessing.Process) -> None:
         process.kill()
 
 
-async def run_in_process(function: Callable[..., str], *arguments, timeout: float) -> str:
+async def run_in_process(
+    function: Callable[..., str],
+    *arguments,
+    timeout: float,
+    is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+) -> str:
     """Run function(*arguments) in a new process, and return its result.
 
-    Raises AnnotationError with the exception it raised, or if it died. When the timeout (seconds) is reached,
-    the process and those it started are killed, and AnnotationTimeout is raised. They are also killed if the
-    task is cancelled (e.g. the client went away).
+    Raises AnnotationError with the exception it raised, or if it died. The process and those it started are
+    killed, and the waiting stops:
+    - when the timeout (seconds) is reached: AnnotationTimeout is raised.
+    - when is_disconnected() returns True (the client of the request went away): AnnotationCancelled is raised.
+    - when the task is cancelled (e.g. the server is shutting down): the cancellation goes on.
     """
     receiver, sender = _context.Pipe(duplex=False)
     process = _context.Process(target=_child, args=(sender, function, arguments), daemon=True)
@@ -71,8 +82,11 @@ async def run_in_process(function: Callable[..., str], *arguments, timeout: floa
         # and the process cannot end until it is read. poll() is also true when the process ended without
         # sending anything (end of file).
         while not receiver.poll():
+            # Both leave through the `finally` below, which kills the child and the tools it started
             if loop.time() > deadline:
                 raise AnnotationTimeout(f'pLannotate did not finish in {timeout:g} seconds')
+            if is_disconnected is not None and await is_disconnected():
+                raise AnnotationCancelled('the client disconnected')
             await asyncio.sleep(POLL_INTERVAL)
         try:
             status, result = receiver.recv()

@@ -4,11 +4,10 @@ import io
 import json
 import time
 import uuid
-from pathlib import Path
 
 import pytest
 from Bio import SeqIO
-from fake_annotation import child_pid_file
+from fake_annotation import child_pid_file, wait_until_gone
 
 from plannotate_api.settings import settings
 
@@ -146,17 +145,3 @@ def test_timeout_kills_the_annotation_and_its_tools(client, fake_annotation, mon
     pid_file = child_pid_file(name)
     assert wait_until_gone(int(pid_file.read_text()))
     pid_file.unlink()
-
-
-def wait_until_gone(pid: int, seconds: float = 5) -> bool:
-    """Whether the process ends within the given time (a zombie, killed but not yet reaped, counts as ended)."""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        try:
-            state = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0]
-        except FileNotFoundError:
-            return True
-        if state == 'Z':
-            return True
-        time.sleep(0.1)
-    return False

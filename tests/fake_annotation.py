@@ -53,3 +53,17 @@ def annotate_hang(sequence: str, name: str, circular: bool, fast: bool, cores: i
     child.wait()
     time.sleep(60)
     return ''
+
+
+def wait_until_gone(pid: int, seconds: float = 5) -> bool:
+    """Whether the process ends within the given time (a zombie, killed but not yet reaped, counts as ended)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            state = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0]
+        except FileNotFoundError:
+            return True
+        if state == 'Z':
+            return True
+        time.sleep(0.1)
+    return False
