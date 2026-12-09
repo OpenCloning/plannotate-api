@@ -59,21 +59,19 @@ RUN case "${TARGETARCH}" in \
     && tar -xzf "/tmp/${archive}" -C /opt/blast/bin --strip-components=2 "ncbi-blast-${BLAST_VERSION}+/bin/blastn" \
     && rm "/tmp/${archive}"
 
-# The libraries blastn needs, except those of the distroless runtime (glibc, libstdc++ and libgcc_s), as ldd lists
-# them: they differ between NCBI's builds (the arm64 one also needs libsqlite3 and libzstd). Copied to the runtime
-# stage below, keeping their path (/usr/lib/<arch>-linux-gnu/). Same Debian release as the runtime
-# (bookworm = debian12). The build fails if blastn needs a library that is not installed.
-RUN ldd /opt/blast/bin/blastn \
-    && if ldd /opt/blast/bin/blastn | grep -q 'not found'; then \
-        echo "blastn needs libraries that are not installed: add them to apt-get install above" >&2; exit 1; \
-    fi \
+# The libraries blastn needs that the distroless runtime lacks (it has glibc, libstdc++, libgcc_s), copied to the
+# runtime stage below, keeping their path (/usr/lib/<arch>-linux-gnu/). NCBI's two builds need different ones: the
+# x64 build has SQLite and zstd compiled in, the aarch64 build loads them. Update the lists with BLAST_VERSION,
+# from `readelf -d blastn | grep NEEDED` of each build. A missing one makes the `blastn -version` check of the
+# runtime stage fail, with the name of the library. Same Debian release as the runtime (bookworm = debian12).
+RUN case "${TARGETARCH}" in \
+        amd64) libraries="libz.so.1 libbz2.so.1 libgomp.so.1" ;; \
+        arm64) libraries="libz.so.1 libbz2.so.1 libgomp.so.1 libzstd.so.1 libsqlite3.so.0" ;; \
+    esac \
     && mkdir /runtime-libs \
-    && ldd /opt/blast/bin/blastn | awk '$2 == "=>" && $3 ~ /^\// {print $1}' \
-       | grep -vE '^(libc|libm|libdl|libpthread|libresolv|librt|libstdc\+\+|libgcc_s)\.so' \
-       | while read -r library; do \
-           cp -L --parents "/usr/lib/$(uname -m)-linux-gnu/${library}" /runtime-libs/ || exit 1; \
-       done \
-    && find /runtime-libs -type f
+    && for library in ${libraries}; do \
+        cp -L --parents "/usr/lib/$(uname -m)-linux-gnu/${library}" /runtime-libs/ || exit 1; \
+    done
 
 # BUILDER — Python, the API and pLannotate, and the pLannotate databases
 # Plain Debian, not a python image: Python comes from uv (see UV_PYTHON below), so the Python in a python:* image
