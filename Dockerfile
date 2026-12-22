@@ -28,7 +28,7 @@ RUN grep -v -- '- blast=' /tmp/environment.yml > /tmp/environment-no-blast.yml \
 
 # BLAST — blastn (the only BLAST program pLannotate runs to annotate) from NCBI's builds, which exist for both
 # architectures. Same version as in environment.yml (checked below), and gives the same annotations as bioconda's.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS blast
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS blast
 
 # Set by docker buildx: amd64 or arm64
 ARG TARGETARCH
@@ -76,7 +76,7 @@ RUN case "${TARGETARCH}" in \
 # BUILDER — Python, the API and pLannotate, and the pLannotate databases
 # Plain Debian, not a python image: Python comes from uv (see UV_PYTHON below), so the Python in a python:* image
 # would be unused, and Dependabot would open pull requests to bump it. Same Debian release as the runtime.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS builder
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS builder
 
 # git, to install pLannotate from its repository (it is not on PyPI), and ca-certificates, to clone it and to
 # download the databases over HTTPS. Only in the builder stage.
